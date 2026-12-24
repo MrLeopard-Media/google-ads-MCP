@@ -14,9 +14,14 @@ const ids = (key: string) => (process.env[key] || '').split(',').map(s => s.trim
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 section('1. Environment');
-for (const key of ['GOOGLE_ADS_CLIENT_ID', 'GOOGLE_ADS_CLIENT_SECRET', 'GOOGLE_ADS_REFRESH_TOKEN', 'GOOGLE_ADS_DEVELOPER_TOKEN']) {
+for (const key of ['GOOGLE_ADS_CLIENT_ID', 'GOOGLE_ADS_CLIENT_SECRET', 'GOOGLE_ADS_REFRESH_TOKEN']) {
   process.env[key] ? ok(`${key} is set`) : bad(`${key} is missing`);
 }
+// Optional since Google's 2026-09-09 onboarding change: newer Cloud projects no
+// longer need a developer token, so a missing one is a warning, not a failure.
+process.env.GOOGLE_ADS_DEVELOPER_TOKEN
+  ? ok('GOOGLE_ADS_DEVELOPER_TOKEN is set')
+  : warn('GOOGLE_ADS_DEVELOPER_TOKEN is not set; only required for Cloud projects created before Google\'s 2026-09-09 onboarding change. Newer projects can omit it.');
 process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID ? ok('GOOGLE_ADS_LOGIN_CUSTOMER_ID is set (manager account)') : warn('GOOGLE_ADS_LOGIN_CUSTOMER_ID is not set; required when querying accounts under a manager account');
 (process.env.SESSION_SECRET || '').length >= 32 ? ok('SESSION_SECRET is set') : bad('SESSION_SECRET is missing or shorter than 32 characters; logins and confirmations will not work');
 process.env.GOOGLE_SHEETS_SPREADSHEET_ID ? ok('GOOGLE_SHEETS_SPREADSHEET_ID is set') : warn('No Sheet configured; the service falls back to the Blob CSV');

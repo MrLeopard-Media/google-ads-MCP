@@ -35,7 +35,7 @@ The owner reports that this project is already deployed on Vercel. Extend and co
 | AI connection | Bearer authentication and a built-in OAuth flow with dynamic client registration | Configure the required AI clients and test the actual sign-in and tool flow |
 | Recommendations | Tools can append findings to a sheet | Define the recommendation format, prompts, review process, and duplicate handling; there is no dedicated recommendation engine |
 | Audit | Sheet write results attempt to append an audit entry | Create/verify the audit tab and check logging results |
-| Ads mutations | Nine existing mutation tools are present in the code | Keep them blocked; remove or hide them from the recommendations-only tool surface as a development improvement |
+| Ads mutations | Nine mutation tools exist in the code but are **no longer registered by default** — set `ENABLE_ADS_WRITE_TOOLS=true` to expose them | Leave the flag off for the recommendations-only deployment; the tools stay in the code should Ads changes ever be authorised |
 
 The current app does **not** watch spreadsheet edits, schedule reports, automatically generate recommendations, execute rows marked approved, or synchronize finance data from other systems. A sheet budget is a planning target, not a command to Google Ads. Any finance-system integration or scheduled analysis is additional development, with Ads remaining read-only.
 
@@ -67,13 +67,14 @@ Use these settings together for **Ads analysis plus sheet suggestions**:
 | Google Ads user | Read-only access to the relevant accounts/hierarchy | Google's own permissions block Ads changes |
 | Google Sheets sharing | Editor access for that same Google user | Allows recommendation and audit rows to be saved |
 | `GOOGLE_ADS_ALLOWED_CUSTOMER_IDS` | Explicit client account IDs approved for analysis | Restricts which Ads accounts this deployment can query |
-| `GOOGLE_ADS_WRITE_CUSTOMER_IDS` | **Empty in Development, Preview, and Production** | Blocks every Google Ads mutation tool in this code |
+| `ENABLE_ADS_WRITE_TOOLS` | **Unset / `false`** | The nine Ads mutation tools are not registered at all, so the server cannot change Ads |
+| `GOOGLE_ADS_WRITE_CUSTOMER_IDS` | **Empty in Development, Preview, and Production** | Second layer: even if the tools were enabled, an empty allowlist blocks every Ads change |
 | MCP user for analysis only | `read` role | Can read; cannot save suggestions to the sheet |
 | MCP user that saves suggestions | `write` role | Can write to the sheet; Ads mutations remain blocked by the empty Ads write allowlist |
 
 The existing role names are coarse. A sheet-writing user's `whoami` response can say `can_write: true` and its OAuth token can include `ads:write`; this is currently also the permission required for **worksheet** writes. It does not override the Ads account allowlist or Google's permissions. Do not fill the Ads write allowlist just to enable sheet suggestions.
 
-For this use case, separate sheet-write and Ads-write scopes and remove the Ads mutation tools from the exposed tool list as follow-up code work. Those improvements are **not implemented by this documentation update**. Until then, keep all three protections: Google Ads read-only access, an empty Ads write allowlist, and an AI instruction that prohibits Ads changes.
+The Ads mutation tools are now removed from the exposed tool surface by default (`ENABLE_ADS_WRITE_TOOLS` off), so a sheet-writing user can save suggestions without any Ads-mutation tool being offered. Separating the sheet-write and Ads-write OAuth scopes is still worthwhile follow-up work. Keep all protections in place: Google Ads read-only access, `ENABLE_ADS_WRITE_TOOLS` off, an empty Ads write allowlist, and an AI instruction that prohibits Ads changes.
 
 All app users share the server's Google credentials and configured workbook. There is no per-user account or sheet-tab isolation. The Ads account allowlist restricts Ads queries, not which worksheet rows/tabs a signed-in user can read. Use a workbook intended for this integration.
 
@@ -113,7 +114,7 @@ The Ads scope covers the API broadly; the Google user's account permissions and 
 
 Google's documentation states that developer tokens were sunset on **September 9, 2026**. Production access is now associated with the Google Cloud project owning the OAuth credentials. Check its Google Ads API access level and obtain production access through Google Cloud; an old developer token does not grant access to a new Cloud project. See [Google's migration guidance](https://developers.google.com/google-ads/api/docs/api-policy/developer-token) and [access levels](https://developers.google.com/google-ads/api/docs/api-policy/access-levels).
 
-**Repository compatibility gap:** `lib/google-ads.ts` still requires `GOOGLE_ADS_DEVELOPER_TOKEN`, and `scripts/setup-check.ts` still requires it and prints older API Center guidance. For the existing deployment, retain the existing value until a tested compatibility update is deployed. For fresh credentials without a historical token, first update the header construction and setup check so the legacy token is optional, and update the associated tests/docs. Do not invent a token or apply through the retired onboarding process. This is a developer task; the handoff has not changed that code.
+**Developer token is now optional (fixed):** `lib/google-ads.ts` sends the `developer-token` header only when `GOOGLE_ADS_DEVELOPER_TOKEN` is set, instead of throwing when it is absent, and `scripts/setup-check.ts` reports a missing token as a warning rather than a failure. Existing deployments keep their historical token and are unaffected; a fresh Cloud project created after the 2026-09-09 change can run without one. Do not invent a token or apply through the retired onboarding process.
 
 The code defaults to API version `v25`. Verify version availability against Google's current [release notes](https://developers.google.com/google-ads/api/docs/release-notes) before upgrading; test queries and supported fields when changing versions.
 
@@ -211,8 +212,9 @@ Use `.env.local` locally and server-side Vercel environment variables in the hos
 | `GOOGLE_ADS_CLIENT_ID` | Google OAuth client ID |
 | `GOOGLE_ADS_CLIENT_SECRET` | Secret for that OAuth client |
 | `GOOGLE_ADS_REFRESH_TOKEN` | Token for the integration Google user with both scopes |
-| `GOOGLE_ADS_DEVELOPER_TOKEN` | Legacy compatibility requirement of this code; see the Google connection section before changing it |
+| `GOOGLE_ADS_DEVELOPER_TOKEN` | Optional since the 2026-09-09 onboarding change; sent only when set. Keep the existing value on deployments that have one. See the Google connection section |
 | `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | Manager/MCC ID for the hierarchy, without hyphens; not the new client's ID |
+| `ENABLE_ADS_WRITE_TOOLS` | **Leave unset/`false`.** When off, the nine Ads mutation tools are not registered, so the server is read-only on Ads. Setting `true` re-exposes them and is not authorised for this handoff |
 | `GOOGLE_ADS_ALLOWED_CUSTOMER_IDS` | Comma-separated, explicitly approved client IDs; empty denies Ads account queries |
 | `GOOGLE_ADS_WRITE_CUSTOMER_IDS` | **Leave empty. Ads changes are not authorized for this project handoff** |
 | `GOOGLE_SHEETS_SPREADSHEET_ID` | ID of the master workbook created above |

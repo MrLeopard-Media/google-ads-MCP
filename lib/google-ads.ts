@@ -1,5 +1,5 @@
 import { SafeError } from './errors';
-import { googleFetch, required } from './google-auth';
+import { googleFetch } from './google-auth';
 
 function apiVersion() {
   const version = process.env.GOOGLE_ADS_API_VERSION || 'v25';
@@ -7,7 +7,12 @@ function apiVersion() {
   return version;
 }
 function adsHeaders() {
-  const headers: Record<string, string> = { 'developer-token': required('GOOGLE_ADS_DEVELOPER_TOKEN') };
+  const headers: Record<string, string> = {};
+  // Google's 2026-09-09 onboarding change makes the developer token optional for
+  // newer Cloud projects, so send it only when configured rather than throwing
+  // when it is absent. Existing deployments that still have one keep working.
+  const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
+  if (developerToken) headers['developer-token'] = developerToken;
   if (process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID) headers['login-customer-id'] = process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID.replaceAll('-', '');
   return headers;
 }

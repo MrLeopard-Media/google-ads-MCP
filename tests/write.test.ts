@@ -4,6 +4,7 @@ import { hashPassword, verifyPassword, issueSession, verifyToken, authenticateUs
 import { issueConfirm, readConfirm, type Plan } from '../lib/confirm';
 import { applyPlan, planBudget, planCreateCampaign, planRsaUpdate, toMicros, writableAccount } from '../lib/ads-write';
 import { validateRange } from '../lib/sheets';
+import { adsWriteToolsEnabled } from '../lib/flags';
 
 const ADS_ENV = { GOOGLE_ADS_CLIENT_ID: 'x', GOOGLE_ADS_CLIENT_SECRET: 'x',
   GOOGLE_ADS_REFRESH_TOKEN: 'x', GOOGLE_ADS_DEVELOPER_TOKEN: 'x' };
@@ -192,5 +193,21 @@ test('sheet ranges accept A1 notation and reject anything else', () => {
   }
   for (const bad of ['', 'Budget!A1:C9!D1', '../other', 'Budget;DROP', 'Tab!!A1', 'x'.repeat(300)]) {
     assert.throws(() => validateRange(bad));
+  }
+});
+
+test('Google Ads mutation tools are off unless explicitly enabled', () => {
+  const saved = process.env.ENABLE_ADS_WRITE_TOOLS;
+  try {
+    for (const unset of [undefined, '', 'false', '0', 'no', 'off', ' FALSE ']) {
+      if (unset === undefined) delete process.env.ENABLE_ADS_WRITE_TOOLS; else process.env.ENABLE_ADS_WRITE_TOOLS = unset;
+      assert.equal(adsWriteToolsEnabled(), false, `expected disabled for ${JSON.stringify(unset)}`);
+    }
+    for (const on of ['true', '1', 'yes', 'on', 'TRUE', ' On ']) {
+      process.env.ENABLE_ADS_WRITE_TOOLS = on;
+      assert.equal(adsWriteToolsEnabled(), true, `expected enabled for ${JSON.stringify(on)}`);
+    }
+  } finally {
+    if (saved === undefined) delete process.env.ENABLE_ADS_WRITE_TOOLS; else process.env.ENABLE_ADS_WRITE_TOOLS = saved;
   }
 });

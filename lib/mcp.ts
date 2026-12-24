@@ -9,6 +9,7 @@ import { applyPlan, planBudget, planCreateAdGroup, planCreateCampaign, planKeywo
   planKeywordsRemove, planNegativeKeywords, planRsaUpdate, planStatus, writableAccount, MAX_OPERATIONS } from './ads-write';
 import { issueConfirm, readConfirm, confirmTtlSeconds, planFingerprint, type Plan } from './confirm';
 import { requireWrite, actor, verifyToken } from './auth';
+import { adsWriteToolsEnabled } from './flags';
 import { SafeError } from './errors';
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
@@ -168,58 +169,63 @@ export const handler = createMcpHandler(server => {
     }));
   }
 
-  writeTool('google_ads_set_campaign_budget',
-    'Change one campaign\'s daily budget. Rejected when it exceeds MAX_DAILY_BUDGET or changes by more than MAX_BUDGET_CHANGE_PERCENT. Shared budgets are flagged in the preview because they affect several campaigns.',
-    false, { campaign_id: entityId, new_daily_budget: z.number().positive().describe('Daily budget in the account currency, not micros.') },
-    (args, cid) => planBudget(cid, args.campaign_id, args.new_daily_budget));
+  // Registered only when ENABLE_ADS_WRITE_TOOLS is set; off by default keeps the
+  // server read-only on Google Ads. The plan builders above stay imported so the
+  // capability can be switched back on by configuration alone, with no code change.
+  if (adsWriteToolsEnabled()) {
+    writeTool('google_ads_set_campaign_budget',
+      'Change one campaign\'s daily budget. Rejected when it exceeds MAX_DAILY_BUDGET or changes by more than MAX_BUDGET_CHANGE_PERCENT. Shared budgets are flagged in the preview because they affect several campaigns.',
+      false, { campaign_id: entityId, new_daily_budget: z.number().positive().describe('Daily budget in the account currency, not micros.') },
+      (args, cid) => planBudget(cid, args.campaign_id, args.new_daily_budget));
 
-  writeTool('google_ads_set_status',
-    'Pause or enable one campaign, ad group or ad. Removing entities is not supported.',
-    true, { level: z.enum(['campaign', 'ad_group', 'ad']), entity_id: entityId, status: z.enum(['ENABLED', 'PAUSED']) },
-    (args, cid) => planStatus(cid, args.level, args.entity_id, args.status));
+    writeTool('google_ads_set_status',
+      'Pause or enable one campaign, ad group or ad. Removing entities is not supported.',
+      true, { level: z.enum(['campaign', 'ad_group', 'ad']), entity_id: entityId, status: z.enum(['ENABLED', 'PAUSED']) },
+      (args, cid) => planStatus(cid, args.level, args.entity_id, args.status));
 
-  writeTool('google_ads_add_keywords',
-    `Add up to ${MAX_OPERATIONS} positive keywords to one ad group. New keywords are created ENABLED.`,
-    false, { ad_group_id: entityId, keywords: z.array(z.object({ text: z.string().min(1).max(80),
-      match_type: z.enum(['EXACT', 'PHRASE', 'BROAD']), cpc_bid: z.number().positive().optional() })).min(1).max(MAX_OPERATIONS) },
-    (args, cid) => planKeywordsAdd(cid, args.ad_group_id, args.keywords));
+    writeTool('google_ads_add_keywords',
+      `Add up to ${MAX_OPERATIONS} positive keywords to one ad group. New keywords are created ENABLED.`,
+      false, { ad_group_id: entityId, keywords: z.array(z.object({ text: z.string().min(1).max(80),
+        match_type: z.enum(['EXACT', 'PHRASE', 'BROAD']), cpc_bid: z.number().positive().optional() })).min(1).max(MAX_OPERATIONS) },
+      (args, cid) => planKeywordsAdd(cid, args.ad_group_id, args.keywords));
 
-  writeTool('google_ads_remove_keywords',
-    'Remove keywords from one ad group by criterion ID. Use google_ads_list_entities to get criterion IDs. This is permanent.',
-    true, { ad_group_id: entityId, criterion_ids: z.array(entityId).min(1).max(MAX_OPERATIONS) },
-    (args, cid) => planKeywordsRemove(cid, args.ad_group_id, args.criterion_ids));
+    writeTool('google_ads_remove_keywords',
+      'Remove keywords from one ad group by criterion ID. Use google_ads_list_entities to get criterion IDs. This is permanent.',
+      true, { ad_group_id: entityId, criterion_ids: z.array(entityId).min(1).max(MAX_OPERATIONS) },
+      (args, cid) => planKeywordsRemove(cid, args.ad_group_id, args.criterion_ids));
 
-  writeTool('google_ads_set_keyword_bids',
-    'Change the max CPC bid of existing keywords in one ad group.',
-    false, { ad_group_id: entityId, bids: z.array(z.object({ criterion_id: entityId, cpc_bid: z.number().positive() })).min(1).max(MAX_OPERATIONS) },
-    (args, cid) => planKeywordBids(cid, args.ad_group_id, args.bids));
+    writeTool('google_ads_set_keyword_bids',
+      'Change the max CPC bid of existing keywords in one ad group.',
+      false, { ad_group_id: entityId, bids: z.array(z.object({ criterion_id: entityId, cpc_bid: z.number().positive() })).min(1).max(MAX_OPERATIONS) },
+      (args, cid) => planKeywordBids(cid, args.ad_group_id, args.bids));
 
-  writeTool('google_ads_add_negative_keywords',
-    'Add negative keywords at campaign or ad group level.',
-    false, { level: z.enum(['campaign', 'ad_group']), parent_id: entityId,
-      keywords: z.array(z.object({ text: z.string().min(1).max(80), match_type: z.enum(['EXACT', 'PHRASE', 'BROAD']) })).min(1).max(MAX_OPERATIONS) },
-    (args, cid) => planNegativeKeywords(cid, args.level, args.parent_id, args.keywords));
+    writeTool('google_ads_add_negative_keywords',
+      'Add negative keywords at campaign or ad group level.',
+      false, { level: z.enum(['campaign', 'ad_group']), parent_id: entityId,
+        keywords: z.array(z.object({ text: z.string().min(1).max(80), match_type: z.enum(['EXACT', 'PHRASE', 'BROAD']) })).min(1).max(MAX_OPERATIONS) },
+      (args, cid) => planNegativeKeywords(cid, args.level, args.parent_id, args.keywords));
 
-  writeTool('google_ads_update_ad_copy',
-    'Edit a responsive search ad: headlines (3-15, max 30 characters), descriptions (2-4, max 90 characters), final URLs and display paths. Supplying headlines or descriptions replaces the entire existing list, so include every asset you want to keep. The preview shows the current assets and their pins.',
-    true, { ad_id: entityId,
-      headlines: z.array(z.object({ text: z.string().min(1).max(30), pinned_field: z.enum(['HEADLINE_1', 'HEADLINE_2', 'HEADLINE_3']).optional() })).min(3).max(15).optional(),
-      descriptions: z.array(z.object({ text: z.string().min(1).max(90), pinned_field: z.enum(['DESCRIPTION_1', 'DESCRIPTION_2']).optional() })).min(2).max(4).optional(),
-      final_urls: z.array(z.string().url()).min(1).max(10).optional(),
-      path1: z.string().max(15).optional(), path2: z.string().max(15).optional() },
-    (args, cid) => planRsaUpdate(cid, args.ad_id, args));
+    writeTool('google_ads_update_ad_copy',
+      'Edit a responsive search ad: headlines (3-15, max 30 characters), descriptions (2-4, max 90 characters), final URLs and display paths. Supplying headlines or descriptions replaces the entire existing list, so include every asset you want to keep. The preview shows the current assets and their pins.',
+      true, { ad_id: entityId,
+        headlines: z.array(z.object({ text: z.string().min(1).max(30), pinned_field: z.enum(['HEADLINE_1', 'HEADLINE_2', 'HEADLINE_3']).optional() })).min(3).max(15).optional(),
+        descriptions: z.array(z.object({ text: z.string().min(1).max(90), pinned_field: z.enum(['DESCRIPTION_1', 'DESCRIPTION_2']).optional() })).min(2).max(4).optional(),
+        final_urls: z.array(z.string().url()).min(1).max(10).optional(),
+        path1: z.string().max(15).optional(), path2: z.string().max(15).optional() },
+      (args, cid) => planRsaUpdate(cid, args.ad_id, args));
 
-  writeTool('google_ads_create_campaign',
-    'Create a search campaign with its own daily budget. The campaign is always created PAUSED and spends nothing until someone enables it.',
-    false, { name: z.string().min(2).max(120), daily_budget: z.number().positive(),
-      bidding_strategy: z.enum(['MANUAL_CPC', 'MAXIMIZE_CLICKS', 'MAXIMIZE_CONVERSIONS']),
-      start_date: z.string().optional(), end_date: z.string().optional(), include_search_partners: z.boolean().default(false) },
-    (args, cid) => planCreateCampaign(cid, args));
+    writeTool('google_ads_create_campaign',
+      'Create a search campaign with its own daily budget. The campaign is always created PAUSED and spends nothing until someone enables it.',
+      false, { name: z.string().min(2).max(120), daily_budget: z.number().positive(),
+        bidding_strategy: z.enum(['MANUAL_CPC', 'MAXIMIZE_CLICKS', 'MAXIMIZE_CONVERSIONS']),
+        start_date: z.string().optional(), end_date: z.string().optional(), include_search_partners: z.boolean().default(false) },
+      (args, cid) => planCreateCampaign(cid, args));
 
-  writeTool('google_ads_create_ad_group',
-    'Create an ad group inside an existing campaign. Always created PAUSED.',
-    false, { campaign_id: entityId, name: z.string().min(2).max(120), cpc_bid: z.number().positive().optional() },
-    (args, cid) => planCreateAdGroup(cid, args.campaign_id, args.name, args.cpc_bid));
+    writeTool('google_ads_create_ad_group',
+      'Create an ad group inside an existing campaign. Always created PAUSED.',
+      false, { campaign_id: entityId, name: z.string().min(2).max(120), cpc_bid: z.number().positive().optional() },
+      (args, cid) => planCreateAdGroup(cid, args.campaign_id, args.name, args.cpc_bid));
+  }
 
   /* ------------------------------------------------------- worksheet writes */
 
@@ -283,6 +289,9 @@ export const handler = createMcpHandler(server => {
     const who = actor(identity(ctx));
     return { user: who.user, scopes: who.scopes, can_write: who.scopes.includes('ads:write'),
       worksheet_source: sheetConfigured() ? 'google_sheet' : 'blob_csv',
+      // Whether Google Ads mutation tools are registered at all (off by default:
+      // the server is read-only on Ads and only writes recommendations to the Sheet).
+      ads_write_tools_enabled: adsWriteToolsEnabled(),
       write_enabled_accounts: (process.env.GOOGLE_ADS_WRITE_CUSTOMER_IDS || '').split(',').filter(Boolean).length,
       confirmation_required: true, confirm_token_minutes: Math.round(confirmTtlSeconds() / 60) };
   }));
