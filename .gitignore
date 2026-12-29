@@ -16,3 +16,4 @@ data/
 **/.DS_Store
 vercel-env.txt
 .vercel
+scripts/.watcher-state.json
